@@ -425,12 +425,7 @@ def eliminar(id):
 
 @facturas_bp.route('/pdf/<int:id>')
 def generar_pdf(id):
-    """
-    Genera un archivo PDF de la factura utilizando xhtml2pdf.
-    
-    NOTA: Se usa xhtml2pdf en lugar de WeasyPrint para garantizar
-    compatibilidad en Windows sin instalar librerías GTK3 adicionales.
-    """
+    """Genera el PDF de la factura para visualizarlo o descargarlo."""
     factura = Factura.query.get_or_404(id)
     partidas = factura.partidas.order_by(FacturaPartida.orden).all()
     
@@ -471,7 +466,12 @@ def generar_pdf(id):
         db.session.commit()
         
         # Enviar archivo al usuario
-        return send_file(pdf_path, as_attachment=False, download_name=pdf_filename)
+        return send_file(
+            pdf_path,
+            mimetype='application/pdf',
+            as_attachment=request.args.get('descargar') == '1',
+            download_name=pdf_filename,
+        )
         
     except Exception as e:
         db.session.rollback()

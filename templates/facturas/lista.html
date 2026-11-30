@@ -5,6 +5,22 @@
 {% block titulo %}Facturas{% endblock %}
 {% block titulo_pagina %}Gestión de Facturas{% endblock %}
 
+{% block estilos_extra %}
+<style>
+    .tabla-facturas-container { overflow-x: auto; }
+    #tabla-facturas .action-buttons {
+        align-items: center;
+        width: max-content;
+        margin-inline: auto;
+    }
+    #tabla-facturas .action-buttons .btn {
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+    }
+</style>
+{% endblock %}
+
 {% block contenido %}
 <!-- SECCIÓN: Cabecera -->
 <div class="section-header">
@@ -57,7 +73,7 @@
 
 <!-- SECCIÓN: Tabla de facturas -->
 {% if facturas %}
-<div class="table-container">
+<div class="table-container tabla-facturas-container">
     <table class="data-table" id="tabla-facturas">
         <thead>
             <tr>
@@ -136,8 +152,12 @@
 
                         <!-- PDF -->
                         <a href="{{ url_for('facturas.generar_pdf', id=factura.id) }}" class="btn btn-small btn-pdf"
-                            title="Descargar PDF" target="_blank">
-                            📄
+                            title="Ver PDF" aria-label="Ver PDF" target="_blank" rel="noopener">
+                            <span aria-hidden="true">📄</span>
+                        </a>
+                        <a href="{{ url_for('facturas.generar_pdf', id=factura.id, descargar=1) }}"
+                            class="btn btn-small btn-pdf" title="Descargar PDF" aria-label="Descargar PDF">
+                            <span aria-hidden="true">⬇️</span>
                         </a>
 
                         <!-- Editar -->

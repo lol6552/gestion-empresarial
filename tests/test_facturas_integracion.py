@@ -86,6 +86,79 @@ class FacturasIntegracionTest(unittest.TestCase):
         self.assertEqual(caso["iva"], "3.68")
         self.assertEqual(caso["total"], "21.18")
 
+    def test_ver_y_descargar_pdf_desde_listado(self):
+        resultado = subprocess.run(
+            [sys.executable, "-B", str(Path(__file__).resolve()), "--pdf"],
+            capture_output=True, text=True, timeout=90,
+        )
+        self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
+
+
+def comprobar_pdf_factura(_aplicacion, _db, cliente_http):
+    from werkzeug.http import parse_options_header
+    from models import Factura
+    from playwright.sync_api import sync_playwright
+
+    temporal = str(Path.cwd())
+    os.environ.update(TMPDIR=temporal, TEMP=temporal, TMP=temporal)
+    factura = Factura.query.order_by(Factura.id.desc()).first()
+    ruta_pdf = f"/facturas/pdf/{factura.id}"
+    listado = cliente_http.get('/facturas/')
+    assert listado.status_code == 200
+    css = (Path(__file__).resolve().parents[1] / 'static/css/style.css').read_bytes()
+
+    rutas = None
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch() as navegador:
+            for ancho in (1280, 320):
+                pagina = navegador.new_page(viewport={'width': ancho, 'height': 800},
+                                            has_touch=ancho == 320)
+                pagina.route('**/*', lambda ruta: ruta.abort())
+                pagina.route('http://facturas.test/facturas/', lambda ruta: ruta.fulfill(
+                    body=listado.data, content_type='text/html; charset=utf-8'))
+                pagina.route('http://facturas.test/static/css/style.css', lambda ruta: ruta.fulfill(
+                    body=css, content_type='text/css'))
+                pagina.goto('http://facturas.test/facturas/')
+                fila = pagina.get_by_role('row').filter(has_text=factura.numero)
+                centros = fila.locator('.action-buttons .btn').evaluate_all('''botones =>
+                    botones.map(boton => {
+                        const rect = boton.getBoundingClientRect();
+                        return rect.top + rect.height / 2;
+                    })''')
+                assert len(centros) == 5
+                assert max(centros) - min(centros) < 1, (ancho, centros)
+                ver = fila.get_by_role('link', name='Ver PDF', exact=True)
+                descargar = fila.get_by_role('link', name='Descargar PDF', exact=True)
+                assert ver.get_attribute('target') == '_blank'
+                assert descargar.get_attribute('target') is None
+                assert descargar.get_attribute('download') is None
+                rutas = (ver.get_attribute('href'), descargar.get_attribute('href'))
+                assert rutas == (ruta_pdf, f'{ruta_pdf}?descargar=1')
+                for enlace in (ver, descargar):
+                    if ancho == 320:
+                        enlace.tap(trial=True)
+                    else:
+                        enlace.click(trial=True)
+                pagina.close()
+
+    for ruta, disposicion in ((rutas[0], 'inline'), (rutas[1], 'attachment'),
+                               (f'{ruta_pdf}?descargar=0', 'inline')):
+        with cliente_http.get(ruta) as respuesta:
+            assert respuesta.status_code == 200, (ruta, respuesta.status_code)
+            assert respuesta.content_type == 'application/pdf'
+            tipo, parametros = parse_options_header(respuesta.headers['Content-Disposition'])
+            assert tipo == disposicion, (ruta, tipo)
+            assert parametros['filename'] == f'{factura.numero}.pdf'
+            assert respuesta.data.startswith(b'%PDF-')
+            assert respuesta.data.rstrip().endswith(b'%%EOF')
+            assert len(respuesta.data) == respuesta.content_length
+            ruta_guardada = Path(factura.ruta_pdf).resolve()
+            assert ruta_guardada.is_relative_to(Path.cwd() / 'instance/pdfs/facturas')
+            assert ruta_guardada.read_bytes() == respuesta.data
+
+    for consulta in ('', '?descargar=1'):
+        assert cliente_http.get(f'/facturas/pdf/999999{consulta}').status_code == 404
+
 
 def ejecutar_aislado(comprobaciones=None):
     import shutil
@@ -262,5 +335,7 @@ def ejecutar_aislado(comprobaciones=None):
 if __name__ == "__main__":
     if "--aislado" in sys.argv:
         ejecutar_aislado()
+    elif "--pdf" in sys.argv:
+        ejecutar_aislado(comprobar_pdf_factura)
     else:
         unittest.main()
